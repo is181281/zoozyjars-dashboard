@@ -124,7 +124,8 @@ def normalize_status(s):
     if status == "canceled":
         return "canceled"
     try:
-        if s.pause_collection:
+        # pause_collection with resumes_at = one skipped period, still active
+        if s.pause_collection and not _attr(s.pause_collection, "resumes_at"):
             return "paused"
     except AttributeError:
         pass
@@ -483,14 +484,17 @@ def sub_row(s):
         "status": normalize_status(s),
         "created": s.created,
         "current_period_start": _attr(s, "current_period_start") or item_period_start,
-        "current_period_end": _attr(s, "current_period_end") or item_period_end,
+        # A skip voids the invoice at period end, so the next bill is one period later.
+        "current_period_end": (_attr(s, "current_period_end") or item_period_end or 0)
+        + (period_d * 86400 if pause and pause["resumes_at"] and period_d else 0) or None,
         "trial_end": _attr(s, "trial_end"),
         "canceled_at": _attr(s, "canceled_at"),
         "cancel_at": _attr(s, "cancel_at"),
         "cancel_at_period_end": _attr(s, "cancel_at_period_end") or False,
         # Exact pause date if we have event-read permission, else fall back to
         # current_period_start (when sub last billed — pause likely set after that)
-        "paused_at": paused_at_map.get(s.id) or (item_period_start if pause else None),
+        "paused_at": (paused_at_map.get(s.id) or (item_period_start if pause else None))
+        if pause and not pause["resumes_at"] else None,
         "paused_at_exact": s.id in paused_at_map,
         "pause_collection": pause,
         "mrr_eur": round(mrr_eur, 2),
